@@ -9,6 +9,9 @@ final class PresenceTracker: ObservableObject {
     private let engine: PresenceEngine
     private let idleSecondsProvider: () -> TimeInterval
     private let clock: () -> Date
+    private let idleThresholdSeconds: TimeInterval
+    private let tickIntervalSeconds: Int
+    private var lastTickAt: Date
     private var systemActive = true
     private var ticksSincePersist = 0
     private let persistEveryTicks: Int
@@ -21,14 +24,18 @@ final class PresenceTracker: ObservableObject {
         persistEveryTicks: Int = 2,
         clock: @escaping () -> Date = Date.init,
         idleSecondsProvider: @escaping () -> TimeInterval = {
-            // kCGAnyInputEventType — time since ANY input (key/mouse). `.null` never fires,
-            // so it returned an ever-growing value and every tick looked idle.
-            CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: CGEventType(rawValue: ~0)!)
+            min(
+                CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: .leftMouseUp),
+                CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: .keyUp)
+            )
         }
     ) {
         self.store = store
         self.engine = PresenceEngine(idleThresholdSeconds: idleThresholdSeconds, tickIntervalSeconds: tickIntervalSeconds)
         self.clock = clock
+        self.idleThresholdSeconds = idleThresholdSeconds
+        self.tickIntervalSeconds = tickIntervalSeconds
+        self.lastTickAt = clock()
         self.idleSecondsProvider = idleSecondsProvider
         self.persistEveryTicks = persistEveryTicks
         let today = DayKey.forDate(clock())
@@ -52,11 +59,21 @@ final class PresenceTracker: ObservableObject {
             store.save(day: previousDay, seconds: state.todaySeconds)
         }
         state = newState
+        lastTickAt = now
         ticksSincePersist += 1
         if ticksSincePersist >= persistEveryTicks {
             store.save(day: state.currentDay, seconds: state.todaySeconds)
             ticksSincePersist = 0
         }
+    }
+
+    /// Display-only estimate: saved seconds plus time since the last tick, capped at one tick.
+    /// Stops growing while idle or asleep. Never written to the store.
+    func liveSeconds() -> (day: String, seconds: Int) {
+        let base = state.todaySeconds
+        guard systemActive, idleSecondsProvider() < idleThresholdSeconds else { return (state.currentDay, base) }
+        let elapsed = Int(clock().timeIntervalSince(lastTickAt))
+        return (state.currentDay, base + min(max(elapsed, 0), tickIntervalSeconds))
     }
 
     func handleSystemSleep() { systemActive = false }
