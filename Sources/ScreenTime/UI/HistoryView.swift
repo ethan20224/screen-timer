@@ -419,11 +419,12 @@ private final class PointerBox {
 /// A faint sheen drifting across today's cell. Isolated in its own view so only it re-renders per frame.
 private struct TodayShimmer: View {
     let cornerRadius: CGFloat
+    @Environment(\.panelVisible) private var panelVisible
 
     private static let period: TimeInterval = 3.6
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 24)) { context in
+        TimelineView(.animation(minimumInterval: 1.0 / 24, paused: !panelVisible)) { context in
             let phase = context.date.timeIntervalSinceReferenceDate
                 .truncatingRemainder(dividingBy: Self.period) / Self.period
             GeometryReader { geo in

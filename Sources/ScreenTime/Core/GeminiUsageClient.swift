@@ -109,6 +109,8 @@ struct AgyCLIUsageFetcher: GeminiUsageFetching {
         process.standardOutput = stdoutPipe
         process.standardError = stderrPipe
         process.standardInput = FileHandle.nullDevice
+        // A quota check is never urgent: let the scheduler favour whatever the user is doing.
+        process.qualityOfService = .utility
 
         final class ProcessBox: @unchecked Sendable {
             let process: Process
@@ -139,7 +141,7 @@ struct AgyCLIUsageFetcher: GeminiUsageFetching {
 
         return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
-                DispatchQueue.global(qos: .userInitiated).async {
+                DispatchQueue.global(qos: .utility).async {
                     do {
                         try process.run()
                     } catch {
@@ -156,16 +158,16 @@ struct AgyCLIUsageFetcher: GeminiUsageFetching {
                             continuation.resume(throwing: GeminiUsageError.timedOut)
                         }
                     }
-                    DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + timeout, execute: timeoutWork)
+                    DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + timeout, execute: timeoutWork)
 
                     let readGroup = DispatchGroup()
                     readGroup.enter()
-                    DispatchQueue.global(qos: .userInitiated).async {
+                    DispatchQueue.global(qos: .utility).async {
                         box.stdoutData = stdoutPipe.fileHandleForReading.readDataToEndOfFile()
                         readGroup.leave()
                     }
                     readGroup.enter()
-                    DispatchQueue.global(qos: .userInitiated).async {
+                    DispatchQueue.global(qos: .utility).async {
                         box.stderrData = stderrPipe.fileHandleForReading.readDataToEndOfFile()
                         readGroup.leave()
                     }

@@ -13,6 +13,7 @@ struct MenuBarContentView: View {
     @ObservedObject var tracker: PresenceTracker
     @ObservedObject var geminiTracker: GeminiUsageTracker
     @StateObject private var live: LiveSeconds
+    @StateObject private var visibility = PanelVisibility()
     @State private var showHistory: Bool
     @Namespace private var glass
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -80,19 +81,27 @@ struct MenuBarContentView: View {
             )
             .animation(.smooth(duration: 1.2), value: panelTint)
         }
-        .onAppear {
-            live.start()
-            geminiTracker.startLivePolling()
-            let performer = NSHapticFeedbackManager.defaultPerformer
+        .environment(\.panelVisible, visibility.isVisible)
+        .background(WindowReader { visibility.attach(to: $0) })
+        .onChange(of: visibility.isVisible) { _, visible in
+            visible ? panelDidShow() : panelDidHide()
+        }
+        .onDisappear { panelDidHide() }
+    }
+
+    private func panelDidShow() {
+        live.start()
+        geminiTracker.startLivePolling()
+        let performer = NSHapticFeedbackManager.defaultPerformer
+        performer.perform(.levelChange, performanceTime: .now)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) {
             performer.perform(.levelChange, performanceTime: .now)
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) {
-                performer.perform(.levelChange, performanceTime: .now)
-            }
         }
-        .onDisappear {
-            live.stop()
-            geminiTracker.stopLivePolling()
-        }
+    }
+
+    private func panelDidHide() {
+        live.stop()
+        geminiTracker.stopLivePolling()
     }
 
     // MARK: - Pieces

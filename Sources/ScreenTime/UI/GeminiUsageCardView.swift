@@ -12,6 +12,7 @@ struct GeminiUsageCardView: View {
     @AppStorage("geminiShowsRemaining") private var showsRemaining = false
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.panelVisible) private var panelVisible
 
     @State private var hoveredBucket: HoveredBucket?
     @State private var lensBucket: HoveredBucket?
@@ -43,7 +44,8 @@ struct GeminiUsageCardView: View {
     }
 
     var body: some View {
-        TimelineView(.periodic(from: .now, by: 15)) { context in
+        // Countdowns tick while the panel is open; hidden, an hourly tick costs nothing.
+        TimelineView(.periodic(from: .now, by: panelVisible ? 15 : 3600)) { context in
             let now = context.date
             ZStack(alignment: .topLeading) {
                 cardContent(now: now)
@@ -785,6 +787,7 @@ private struct PrismaticRimOverlay: View {
     let isRefreshing: Bool
     let colorScheme: ColorScheme
     let reduceMotion: Bool
+    @Environment(\.panelVisible) private var panelVisible
 
     private var palette: GeminiDesignTokens.EnergyPalette {
         GeminiDesignTokens.palette(for: tone, scheme: colorScheme)
@@ -838,7 +841,7 @@ private struct PrismaticRimOverlay: View {
                         .opacity(0.8)
                         .transition(.opacity)
                 } else {
-                    TimelineView(.animation(minimumInterval: 1.0 / 30)) { context in
+                    TimelineView(.animation(minimumInterval: 1.0 / 30, paused: !panelVisible)) { context in
                         let angle = Angle.degrees(context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 2.2) / 2.2 * 360)
                         let gradient = AngularGradient(
                             gradient: Gradient(stops: GeminiDesignTokens.prismaticStops),

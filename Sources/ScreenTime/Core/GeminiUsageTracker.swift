@@ -2,7 +2,8 @@ import AppKit
 import Foundation
 
 /// Owns live Antigravity Gemini quota state, caching, and 30-second active polling.
-/// Polling runs only while the popover is visible so no background work runs while closed.
+/// Polling runs only while the popover is visible so no background work runs while closed,
+/// and pauses while the user is away even if the popover was left open.
 @MainActor
 final class GeminiUsageTracker: ObservableObject {
     @Published private(set) var snapshot: GeminiUsageSnapshot?
@@ -14,6 +15,8 @@ final class GeminiUsageTracker: ObservableObject {
     private let pollIntervalSeconds: TimeInterval
     private let minFreshIntervalOnOpen: TimeInterval
     private let clock: @Sendable () -> Date
+    private let idleSecondsProvider: () -> TimeInterval
+    private let idleThresholdSeconds: TimeInterval
 
     private var pollTask: Task<Void, Never>?
     private var activeRefreshTask: Task<Void, Never>?
@@ -28,6 +31,13 @@ final class GeminiUsageTracker: ObservableObject {
         pollIntervalSeconds: TimeInterval = 30,
         minFreshIntervalOnOpen: TimeInterval = 15,
         clock: @escaping @Sendable () -> Date = Date.init,
+        idleThresholdSeconds: TimeInterval = 120,
+        idleSecondsProvider: @escaping () -> TimeInterval = {
+            min(
+                CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: .leftMouseUp),
+                CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: .keyUp)
+            )
+        },
         initialSnapshot: GeminiUsageSnapshot? = nil
     ) {
         self.fetcher = fetcher
@@ -35,6 +45,8 @@ final class GeminiUsageTracker: ObservableObject {
         self.pollIntervalSeconds = pollIntervalSeconds
         self.minFreshIntervalOnOpen = minFreshIntervalOnOpen
         self.clock = clock
+        self.idleThresholdSeconds = idleThresholdSeconds
+        self.idleSecondsProvider = idleSecondsProvider
         self.snapshot = initialSnapshot ?? Self.loadCached(from: defaults)
     }
 
@@ -59,6 +71,7 @@ final class GeminiUsageTracker: ObservableObject {
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(self.pollIntervalSeconds))
                 guard !Task.isCancelled else { break }
+                guard self.isUserPresent else { continue }
                 await self.refreshNow()
             }
         }
@@ -72,6 +85,11 @@ final class GeminiUsageTracker: ObservableObject {
             NSWorkspace.shared.notificationCenter.removeObserver(wakeObserver)
             self.wakeObserver = nil
         }
+    }
+
+    /// Each `agy` call costs a few seconds of CPU; nobody is reading the card while away from the Mac.
+    var isUserPresent: Bool {
+        idleSecondsProvider() < idleThresholdSeconds
     }
 
     func triggerManualRefresh() {
