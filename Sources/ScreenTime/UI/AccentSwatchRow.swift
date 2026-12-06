@@ -52,6 +52,7 @@ struct AccentSwatchRow: View {
                 DrawerLayout(progress: drawerProgress) {
                     fusedControls
                         .opacity(drawerOpacity)
+                        .scaleEffect(Self.contentScale(forOpacity: drawerOpacity, reduceMotion: reduceMotion), anchor: .top)
                         .allowsHitTesting(isFusing)
                         .accessibilityHidden(!isFusing)
                 }
@@ -64,6 +65,13 @@ struct AccentSwatchRow: View {
                 }
             }
         }
+    }
+
+    /// The fused controls grow from 96% as they fade in, hinged on their top edge, so they seem to come out of
+    /// the preset row above. It rides the same fade as the opacity, so the two always agree. This is the
+    /// entrance the controls had before the drawer, kept now inside the drawer's clip.
+    static func contentScale(forOpacity opacity: Double, reduceMotion: Bool) -> CGFloat {
+        reduceMotion ? 1 : 0.96 + 0.04 * CGFloat(opacity)
     }
 
     private var fusedControls: some View {

@@ -126,6 +126,7 @@ struct HistoryView: View {
         .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y } action: { old, new in
             guard LensGate.isScrollMovement(from: old, to: new) else { return }
             gate.scrolled(cursor: NSEvent.mouseLocation)
+            guard LensGate.scrollHasLensToHide(isHovering: hoveredKey != nil, lensVisible: lensVisible, lensPresent: lensCell != nil) else { return }
             hideLens(immediately: true)
         }
         // Read-only on purpose: a `scrollPosition(id:)` binding is two-way, and SwiftUI re-applied it each time

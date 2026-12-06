@@ -28,6 +28,12 @@ struct LensGate: Equatable {
         abs(new - old) > scrollThreshold
     }
 
+    /// A scroll tick only has a lens to hide while a day is hovered, or a lens is up or still fading out.
+    /// Every other tick would start an animation transaction and a fade-out task for nothing.
+    static func scrollHasLensToHide(isHovering: Bool, lensVisible: Bool, lensPresent: Bool) -> Bool {
+        isHovering || lensVisible || lensPresent
+    }
+
     /// Call on every scroll tick.
     mutating func scrolled(cursor: CGPoint) {
         isSuppressed = true

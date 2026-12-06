@@ -14,6 +14,10 @@ struct MenuBarContentView: View {
     @ObservedObject var geminiTracker: GeminiUsageTracker
     @StateObject private var live: LiveSeconds
     @StateObject private var visibility = PanelVisibility()
+    @StateObject private var copyFeedback = CopyFeedback()
+    @State private var glow = CopyGlowController()
+    /// The copy button in panel coordinates; the glow ripples out from its centre.
+    @State private var copyButtonFrame: CGRect = .zero
     @State private var showHistory: Bool
     @Namespace private var glass
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -65,7 +69,15 @@ struct MenuBarContentView: View {
         // Small merge distance: only the history button/card should morph, neighbouring cards must stay separate.
         GlassEffectContainer(spacing: 4) {
             VStack(alignment: .leading, spacing: DesignTokens.Spacing.md) {
-                hero
+                HeroRow(
+                    seconds: live.seconds,
+                    typographyStyle: typographyStyle,
+                    accent: accentColor,
+                    accentEnd: accentEndColor,
+                    isCopied: copyFeedback.isCopied,
+                    onCopy: copyPrompt,
+                    onButtonFrame: { copyButtonFrame = $0 }
+                )
                 historySection
                 settingsCard
                 GeminiUsageCardView(
@@ -76,6 +88,7 @@ struct MenuBarContentView: View {
             }
             .padding(DesignTokens.Spacing.lg)
             .frame(width: showHistory ? DesignTokens.PanelWidth.expanded : DesignTokens.PanelWidth.compact)
+            .coordinateSpace(name: HeroRow.panelSpace)
             .glassEffect(
                 .clear.tint(panelTint),
                 in: RoundedRectangle(cornerRadius: DesignTokens.Radius.panel, style: .continuous)
@@ -83,7 +96,12 @@ struct MenuBarContentView: View {
             .animation(.smooth(duration: 1.2), value: panelTint)
         }
         .environment(\.panelVisible, visibility.isVisible)
-        .background(WindowReader { visibility.attach(to: $0) })
+        .background(WindowReader {
+            PanelWindowStyle.apply(to: $0)
+            visibility.attach(to: $0)
+            glow.attach(to: $0)
+        })
+        .onChange(of: copyFeedback.pulse) { _, _ in playCopyGlow() }
         .onChange(of: visibility.isVisible) { _, visible in
             visible ? panelDidShow() : panelDidHide()
         }
@@ -97,32 +115,26 @@ struct MenuBarContentView: View {
     }
 
     private func panelDidHide() {
+        glow.cancel()
         live.stop()
         geminiTracker.stopLivePolling()
     }
 
     // MARK: - Pieces
 
-    private var hero: some View {
-        HStack(alignment: .firstTextBaseline, spacing: DesignTokens.Spacing.sm) {
-            Image(systemName: "timer")
-                .font(.system(size: 20, weight: .medium))
-                .foregroundStyle(DesignTokens.gradient(from: accentColor, to: accentEndColor))
-                .animation(DesignTokens.Motion.recolor, value: accentColorHex)
-                .animation(DesignTokens.Motion.recolor, value: accentColorEndHex)
-                .alignmentGuide(.firstTextBaseline) { d in d[VerticalAlignment.center] + d.height * 0.1 }
+    private func playCopyGlow() {
+        glow.play(
+            buttonCenter: CGPoint(x: copyButtonFrame.midX, y: copyButtonFrame.midY),
+            accent: accentColor,
+            accentEnd: accentEndColor,
+            reduceMotion: reduceMotion
+        )
+    }
 
-            FluidNumberText(
-                text: TimeFormatting.format(seconds: live.seconds),
-                font: typographyStyle.font(size: 28, weight: .semibold).monospacedDigit(),
-                tracking: typographyStyle.tracking
-            )
-
-            Text(TimeFormatting.secondsSuffix(seconds: live.seconds))
-                .font(typographyStyle.font(size: 15, weight: .medium).monospacedDigit())
-                .foregroundStyle(.secondary)
-        }
-        .padding(.horizontal, DesignTokens.Spacing.sm)
+    private func copyPrompt() {
+        guard PromptCopier().copy() else { return }
+        HapticPlayer.shared.play(.thud)
+        copyFeedback.didCopy()
     }
 
     private func toggleHistory() {
@@ -192,5 +204,53 @@ struct MenuBarContentView: View {
         .padding(DesignTokens.Spacing.md)
         .frame(maxWidth: .infinity, alignment: .leading)
         .glassEffect(.regular, in: cardShape)
+    }
+}
+
+/// The timer line: icon, running time, and the copy button at the trailing edge.
+struct HeroRow: View {
+    let seconds: Int
+    let typographyStyle: TypographyStyle
+    let accent: Color
+    let accentEnd: Color?
+    let isCopied: Bool
+    let onCopy: () -> Void
+    var onButtonFrame: (CGRect) -> Void = { _ in }
+
+    /// Named space on the panel's outer frame, so the button's frame is in panel coordinates.
+    static let panelSpace = "panel"
+
+    var body: some View {
+        // Spacing 0 outside: a spacing-8 HStack would add 8 pt either side of the Spacer, and at the
+        // compact width the longest time ("23h 59m :59") has no room to spare.
+        HStack(alignment: .firstTextBaseline, spacing: 0) {
+            HStack(alignment: .firstTextBaseline, spacing: DesignTokens.Spacing.sm) {
+                Image(systemName: "timer")
+                    .font(.system(size: 20, weight: .medium))
+                    .foregroundStyle(DesignTokens.gradient(from: accent, to: accentEnd))
+                    .animation(DesignTokens.Motion.recolor, value: accent)
+                    .animation(DesignTokens.Motion.recolor, value: accentEnd)
+                    .alignmentGuide(.firstTextBaseline) { d in d[VerticalAlignment.center] + d.height * 0.1 }
+
+                FluidNumberText(
+                    text: TimeFormatting.format(seconds: seconds),
+                    font: typographyStyle.font(size: 28, weight: .semibold).monospacedDigit(),
+                    tracking: typographyStyle.tracking
+                )
+
+                Text(TimeFormatting.secondsSuffix(seconds: seconds))
+                    .font(typographyStyle.font(size: 15, weight: .medium).monospacedDigit())
+                    .foregroundStyle(.secondary)
+            }
+
+            Spacer(minLength: 4)
+
+            // Centre the disc on the number's cap height rather than its baseline.
+            CopyPromptButton(isCopied: isCopied, accent: accent, accentEnd: accentEnd, action: onCopy)
+                .padding(.trailing, -6)
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(Self.panelSpace)) } action: { onButtonFrame($0) }
+                .alignmentGuide(.firstTextBaseline) { d in d[VerticalAlignment.center] + 10 }
+        }
+        .padding(.horizontal, DesignTokens.Spacing.sm)
     }
 }

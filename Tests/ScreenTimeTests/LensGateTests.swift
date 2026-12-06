@@ -84,4 +84,14 @@ final class LensGateTests: XCTestCase {
     func test_nothingToDismissWhenLensIsAlreadyHidden() {
         XCTAssertFalse(LensGate.shouldDismiss(lensVisible: false, pointer: CGPoint(x: 999, y: 999), hoveredFrame: day))
     }
+
+    func test_scrollTickHasNothingToHideWhenNoDayIsHoveredAndNoLensExists() {
+        XCTAssertFalse(LensGate.scrollHasLensToHide(isHovering: false, lensVisible: false, lensPresent: false))
+    }
+
+    func test_scrollTickMustHideForAHoveredDayAVisibleLensOrAFadingLens() {
+        XCTAssertTrue(LensGate.scrollHasLensToHide(isHovering: true, lensVisible: false, lensPresent: false))
+        XCTAssertTrue(LensGate.scrollHasLensToHide(isHovering: false, lensVisible: true, lensPresent: true))
+        XCTAssertTrue(LensGate.scrollHasLensToHide(isHovering: false, lensVisible: false, lensPresent: true))
+    }
 }

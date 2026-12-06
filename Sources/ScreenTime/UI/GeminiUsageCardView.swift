@@ -148,10 +148,9 @@ struct GeminiUsageCardView: View {
 
     private func headerRow(now: Date) -> some View {
         HStack(spacing: 6) {
-            GeminiSparkleMark()
-                .frame(width: 13, height: 13)
+            AntigravityMark()
 
-            Text("Gemini")
+            Text("Antigravity")
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(GeminiDesignTokens.Surface.primaryInk(scheme: colorScheme))
 
@@ -461,21 +460,21 @@ struct GeminiUsageCardView: View {
 
     private func fiveHourAccessibilityLabel(bucket: GeminiBucket, countdown: String?, clock: String?) -> String {
         if bucket.isDisabled {
-            return "Gemini 5-hour limit paused because weekly limit is reached"
+            return "Antigravity 5-hour limit paused because weekly limit is reached"
         }
         let metric = showsRemaining ? "\(bucket.remainingPercent) percent remaining" : "\(bucket.usedPercent) percent used"
         if let countdown, let clock {
-            return "Gemini 5-hour limit, \(metric), resets in \(countdown) at \(clock)"
+            return "Antigravity 5-hour limit, \(metric), resets in \(countdown) at \(clock)"
         }
-        return "Gemini 5-hour limit, \(metric)"
+        return "Antigravity 5-hour limit, \(metric)"
     }
 
     private func weeklyAccessibilityLabel(bucket: GeminiBucket, countdown: String?, clock: String?) -> String {
         let metric = showsRemaining ? "\(bucket.remainingPercent) percent remaining" : "\(bucket.usedPercent) percent used"
         if let countdown, let clock {
-            return "Gemini weekly limit, \(metric), resets in \(countdown), \(clock)"
+            return "Antigravity weekly limit, \(metric), resets in \(countdown), \(clock)"
         }
-        return "Gemini weekly limit, \(metric)"
+        return "Antigravity weekly limit, \(metric)"
     }
 
     // MARK: - Loading & Error States
@@ -502,7 +501,7 @@ struct GeminiUsageCardView: View {
                 .opacity(0.75)
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Loading Gemini usage")
+        .accessibilityLabel("Loading Antigravity usage")
     }
 
     private func emptyErrorState(message: String) -> some View {
@@ -882,38 +881,6 @@ private struct PrismaticRimOverlay: View {
     }
 }
 
-// MARK: - Gemini 4-Point Sparkle Mark (Negative Space of Four Adjoining Circles)
-
-private struct GeminiSparkleShape: Shape {
-    func path(in rect: CGRect) -> Path {
-        let midX = rect.midX
-        let midY = rect.midY
-        var path = Path()
-        path.move(to: CGPoint(x: midX, y: rect.minY))
-        path.addQuadCurve(to: CGPoint(x: rect.maxX, y: midY), control: CGPoint(x: midX, y: midY))
-        path.addQuadCurve(to: CGPoint(x: midX, y: rect.maxY), control: CGPoint(x: midX, y: midY))
-        path.addQuadCurve(to: CGPoint(x: rect.minX, y: midY), control: CGPoint(x: midX, y: midY))
-        path.addQuadCurve(to: CGPoint(x: midX, y: rect.minY), control: CGPoint(x: midX, y: midY))
-        path.closeSubpath()
-        return path
-    }
-}
-
-private struct GeminiSparkleMark: View {
-    var body: some View {
-        GeminiSparkleShape()
-            .fill(
-                AngularGradient(
-                    colors: GeminiDesignTokens.sparkleColors,
-                    center: .center,
-                    angle: .degrees(-35)
-                )
-            )
-            .shadow(color: Color(hex: "4285F4").opacity(0.35), radius: 2.5, x: 0, y: 0.5)
-            .accessibilityHidden(true)
-    }
-}
-
 // MARK: - Tactile Refresh Button (Spin & Smooth Settle)
 
 private struct GeminiRefreshButton: View {
@@ -924,12 +891,15 @@ private struct GeminiRefreshButton: View {
 
     @State private var isHovered = false
     @State private var rotation: Double = 0
-    @State private var spinTask: Task<Void, Never>?
+    /// True while a turn is in flight, so taps never stack turns. It clears when the turn ends.
+    @State private var isTurning = false
 
     var body: some View {
         Button {
             HapticPlayer.shared.play(.tick, timing: .immediate)
-            action()
+            turnOnce()
+            // Tapping during a running refresh only turns the button; it never queues another refresh.
+            if RefreshTapPolicy.startsRefresh(isRefreshing: isRefreshing) { action() }
         } label: {
             Image(systemName: "arrow.clockwise")
                 .font(.system(size: 10.5, weight: .semibold))
@@ -947,44 +917,26 @@ private struct GeminiRefreshButton: View {
                 .contentShape(Circle())
         }
         .buttonStyle(GeminiIconPressStyle())
-        .disabled(isRefreshing)
         .onHover { hovering in
             withAnimation(DesignTokens.Motion.hover) { isHovered = hovering }
         }
-        .help("Refresh Gemini usage")
-        .accessibilityLabel("Refresh Gemini usage")
+        .help("Refresh Antigravity usage")
+        .accessibilityLabel("Refresh Antigravity usage")
         .onChange(of: isRefreshing) { _, refreshing in
-            guard !reduceMotion else { return }
-            if refreshing {
-                startSpinning()
-            } else {
-                settleSpin()
-            }
-        }
-        .onDisappear {
-            spinTask?.cancel()
-            spinTask = nil
+            // A refresh that starts by itself (the 30-second poll) turns the button once, as before.
+            if refreshing { turnOnce() }
         }
     }
 
-    private func startSpinning() {
-        spinTask?.cancel()
-        spinTask = Task {
-            while !Task.isCancelled {
-                withAnimation(.linear(duration: 0.65)) {
-                    rotation += 360
-                }
-                try? await Task.sleep(for: .milliseconds(650))
-            }
-        }
-    }
-
-    private func settleSpin() {
-        spinTask?.cancel()
-        spinTask = nil
-        let target = ceil(rotation / 360.0) * 360.0
-        withAnimation(.spring(response: 0.34, dampingFraction: 0.78)) {
-            rotation = target
+    /// One 0.8 s turn, however long the fetch takes. A turn already in flight is left alone, so the tap that
+    /// starts a refresh and the refresh starting do not add up to two turns.
+    private func turnOnce() {
+        guard RefreshTapPolicy.startsTurn(isTurning: isTurning, reduceMotion: reduceMotion) else { return }
+        isTurning = true
+        withAnimation(GeminiDesignTokens.Motion.refreshSpin, completionCriteria: .logicallyComplete) {
+            rotation += 360
+        } completion: {
+            isTurning = false
         }
     }
 }

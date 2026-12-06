@@ -159,5 +159,8 @@ enum GeminiDesignTokens {
         static let rimFade = Animation.easeOut(duration: 0.36)
         static let press = Animation.timingCurve(0.23, 1, 0.32, 1, duration: 0.10)
         static let hoverDwell = Duration.milliseconds(240)
+        /// The refresh button turns once for this long, whatever the fetch takes.
+        static let refreshSpinSeconds = 0.8
+        static let refreshSpin = Animation.timingCurve(0.65, 0, 0.35, 1, duration: refreshSpinSeconds)
     }
 }

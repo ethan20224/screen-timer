@@ -45,6 +45,36 @@ final class PanelVisibility: ObservableObject {
     }
 }
 
+/// The panel's shape is the SwiftUI glass alone. The hosting window's own frame has tighter corners than the
+/// glass, and showed as a dark sliver in each top corner. A clear window with its whole frame clipped to the
+/// glass's own corner leaves nothing outside the curve to show.
+enum PanelWindowStyle {
+    @MainActor
+    static func apply(to window: NSWindow?) {
+        guard let window else { return }
+        window.isOpaque = false
+        window.backgroundColor = .clear
+
+        // The content view and the frame view above it: the frame view carries the window's backing.
+        for view in [window.contentView?.superview, window.contentView] {
+            guard let view else { continue }
+            view.wantsLayer = true
+            view.layer?.cornerRadius = DesignTokens.Radius.panel
+            view.layer?.cornerCurve = .continuous
+            view.layer?.masksToBounds = true
+        }
+        // The shadow is cut from the window's pixels, so it must be recomputed once the clipped shape has really
+        // been drawn. The first pass can land before that, so it is asked for again a moment later.
+        for delay in [0.0, 0.15, 0.6] {
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+                window.hasShadow = false
+                window.hasShadow = true
+                window.invalidateShadow()
+            }
+        }
+    }
+}
+
 /// Hands the hosting NSWindow to `onWindow` once the view is installed in it.
 struct WindowReader: NSViewRepresentable {
     let onWindow: (NSWindow?) -> Void
