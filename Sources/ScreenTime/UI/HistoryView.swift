@@ -1,4 +1,5 @@
 import AppKit
+import Observation
 import SwiftUI
 
 struct HistoryView: View {
@@ -21,7 +22,6 @@ struct HistoryView: View {
     @State private var hoveredKey: String?
     @State private var lensCell: DayCell?
     @State private var lensFrame: CGRect = .zero
-    @State private var lensSize = CGSize(width: 150, height: 36)
     @State private var lensVisible = false
     @State private var viewportWidth: CGFloat = 0
     @State private var hideTask: Task<Void, Never>?
@@ -45,12 +45,6 @@ struct HistoryView: View {
         return formatter
     }()
 
-    private static let shortDateFormatter: DateFormatter = {
-        let formatter = DateFormatter()
-        formatter.setLocalizedDateFormatFromTemplate("EEE d MMM")
-        return formatter
-    }()
-
     var body: some View {
         GlassEffectContainer(spacing: DesignTokens.Spacing.sm) {
             VStack(alignment: .leading, spacing: DesignTokens.Spacing.sm) {
@@ -63,7 +57,16 @@ struct HistoryView: View {
 
                 ZStack(alignment: .topLeading) {
                     scroller
-                    lens
+                    if let cell = lensCell {
+                        HoverLens(
+                            cell: cell,
+                            month: monthSection(for: cell),
+                            visible: lensVisible,
+                            pointer: pointer,
+                            viewportWidth: viewportWidth,
+                            reduceMotion: reduceMotion
+                        )
+                    }
                 }
                 .clipShape(RoundedRectangle(cornerRadius: DesignTokens.Radius.monthHeader, style: .continuous))
                 .coordinateSpace(name: Self.viewportSpace)
@@ -239,8 +242,17 @@ struct HistoryView: View {
                     lineWidth: cell.isToday ? 2 : 1.5
                 )
         }
+        .overlay {
+            RoundedRectangle(cornerRadius: DesignTokens.Radius.dayCell)
+                .fill(Color.white.opacity(isHovered ? 0.10 : 0))
+        }
         .opacity(cell.isFuture ? 0.35 : 1)
         .contentShape(RoundedRectangle(cornerRadius: DesignTokens.Radius.dayCell))
+        // The day under the cursor lifts; the 4pt gaps leave room for the extra size without crowding neighbours.
+        .scaleEffect(isHovered && !reduceMotion ? 1.04 : 1)
+        .shadow(color: .black.opacity(isHovered ? 0.18 : 0), radius: isHovered ? 4 : 0, y: isHovered ? 2 : 0)
+        .zIndex(isHovered ? 1 : 0)
+        .animation(reduceMotion ? nil : DesignTokens.Motion.lens, value: isHovered)
         .background {
             // Reads this cell's position in the viewport only at the moment it becomes hovered.
             GeometryReader { proxy in
@@ -270,8 +282,7 @@ struct HistoryView: View {
     /// until the cursor itself moves again.
     private func hoverHaptic(for cell: DayCell) {
         guard gate.allowsLens else { return }
-        let month = sections.first { $0.id == String(cell.key.prefix(7)) }
-        guard let cue = HistoryHaptics.cue(for: cell, in: month) else { return }
+        guard let cue = HistoryHaptics.cue(for: cell, in: monthSection(for: cell)) else { return }
         HapticPlayer.shared.play(cue, timing: .immediate)
     }
 
@@ -290,40 +301,8 @@ struct HistoryView: View {
 
     // MARK: - Glass lens
 
-    /// A small glass bubble that follows the hovered day and shows its details.
-    private var lens: some View {
-        let placement = lensPlacement
-        return Group {
-            if let cell = lensCell {
-                VStack(alignment: .leading, spacing: 1) {
-                    Text((cell.isToday ? "Today · " : "") + Self.shortDateFormatter.string(from: cell.date))
-                        .font(.caption.weight(.semibold))
-                    Text(detailLine(for: cell))
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                        .monospacedDigit()
-                }
-                .padding(.horizontal, 10)
-                .padding(.vertical, 6)
-                .fixedSize()
-                .glassEffect(.regular, in: RoundedRectangle(cornerRadius: DesignTokens.Radius.lens, style: .continuous))
-                .onGeometryChange(for: CGSize.self) { $0.size } action: { lensSize = $0 }
-                // Scales from the edge nearest the cell it points at.
-                .scaleEffect(lensVisible || reduceMotion ? 1 : 0.94, anchor: placement.above ? .bottom : .top)
-                .opacity(lensVisible ? 1 : 0)
-                .offset(x: placement.origin.x, y: placement.origin.y)
-                .allowsHitTesting(false)
-            }
-        }
-    }
-
-    private var lensPlacement: (origin: CGPoint, above: Bool) {
-        let gap: CGFloat = 6
-        let above = lensFrame.minY - lensSize.height - gap >= 0
-        let y = above ? lensFrame.minY - lensSize.height - gap : lensFrame.maxY + gap
-        let ideal = lensFrame.midX - lensSize.width / 2
-        let x = min(max(ideal, 0), max(viewportWidth - lensSize.width, 0))
-        return (CGPoint(x: x, y: y), above)
+    private func monthSection(for cell: DayCell) -> MonthSection? {
+        sections.first { $0.id == String(cell.key.prefix(7)) }
     }
 
     /// Entry point for a freshly hovered day. A lens that is already up glides to the new day at once;
@@ -386,6 +365,7 @@ struct HistoryView: View {
                 lensFrame = frame
             }
             withAnimation(DesignTokens.Motion.lensFade) { lensVisible = true }
+            HapticPlayer.shared.play(.tick, timing: .immediate)
         }
     }
 
@@ -421,26 +401,94 @@ struct HistoryView: View {
             lensCell = nil
         }
     }
+}
 
-    private func detailLine(for cell: DayCell) -> String {
-        guard cell.seconds > 0 else { return "No time tracked" }
-        var line = TimeFormatting.format(seconds: cell.seconds)
-        let monthID = String(cell.key.prefix(7))
-        if let month = sections.first(where: { $0.id == monthID }), month.activeDays >= 2, month.averageSeconds > 0 {
-            let change = Int((Double(cell.seconds - month.averageSeconds) / Double(month.averageSeconds) * 100).rounded())
-            let sign = change > 0 ? "+" : (change < 0 ? "−" : "")
-            line += " · \(sign)\(abs(change))% vs \(monthName(month)) avg"
+/// Observable so the hover bubble can follow the cursor. Nothing in the calendar's own body reads it, so only
+/// the bubble re-renders as the cursor moves.
+@Observable
+private final class PointerBox {
+    var location: CGPoint = .zero
+}
+
+/// The hover bubble: one short line, a small chip comparing the day with its month, and a tail pointing at
+/// the cursor. It grows out of the cursor and trails it with a soft spring.
+private struct HoverLens: View {
+    let cell: DayCell
+    let month: MonthSection?
+    let visible: Bool
+    let pointer: PointerBox
+    let viewportWidth: CGFloat
+    let reduceMotion: Bool
+
+    @State private var size = CGSize(width: 150, height: 30)
+
+    private static let tailHeight: CGFloat = 7
+
+    var body: some View {
+        let place = LensPlacement.make(pointer: pointer.location, size: size, viewportWidth: viewportWidth)
+        let text = DayLensText.make(for: cell, in: month)
+        let glide: Animation? = visible && !reduceMotion ? DesignTokens.Motion.lensTrail : nil
+        return HStack(spacing: 6) {
+            Text(text.label)
+                .font(.caption.weight(.semibold))
+                .monospacedDigit()
+            if let delta = text.delta {
+                Text(delta)
+                    .font(.caption2.weight(.semibold))
+                    .monospacedDigit()
+                    .padding(.horizontal, 5)
+                    .padding(.vertical, 1)
+                    .background(Capsule().fill(Color.white.opacity(0.16)))
+            }
         }
-        return line
-    }
-
-    private func monthName(_ month: MonthSection) -> String {
-        month.title.split(separator: " ").first.map(String.init) ?? month.title
+        .padding(.horizontal, 12)
+        .padding(.vertical, 6)
+        .padding(place.above ? .bottom : .top, Self.tailHeight)
+        .fixedSize()
+        // A light dark tint keeps the days underneath from bleeding through the text.
+        .glassEffect(.regular.tint(.black.opacity(0.3)), in: BubbleShape(tailFraction: place.tailFraction, tailHeight: Self.tailHeight, tailUp: !place.above))
+        .onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0 }
+        // Grows out of the tail tip, which is where the cursor is.
+        .scaleEffect(visible || reduceMotion ? 1 : 0.96, anchor: UnitPoint(x: place.tailFraction, y: place.above ? 1 : 0))
+        .opacity(visible ? 1 : 0)
+        .offset(x: place.origin.x, y: place.origin.y)
+        .animation(glide, value: place)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 }
 
-private final class PointerBox {
-    var location: CGPoint = .zero
+/// A capsule with a small curved tail on its top or bottom edge, pointing at `tailFraction` of its width.
+private struct BubbleShape: Shape {
+    var tailFraction: CGFloat
+    let tailHeight: CGFloat
+    let tailUp: Bool
+
+    var animatableData: CGFloat {
+        get { tailFraction }
+        set { tailFraction = newValue }
+    }
+
+    func path(in rect: CGRect) -> Path {
+        var body = rect
+        if tailUp { body.origin.y += tailHeight }
+        body.size.height -= tailHeight
+        var path = Path(roundedRect: body, cornerRadius: body.height / 2, style: .continuous)
+
+        let half: CGFloat = 7
+        let inset = body.height / 2 + half
+        let x = min(max(rect.minX + tailFraction * rect.width, rect.minX + inset), rect.maxX - inset)
+        let edge = tailUp ? body.minY : body.maxY
+        let tip = tailUp ? rect.minY : rect.maxY
+        let toward: CGFloat = tailUp ? 1 : -1
+        var tail = Path()
+        tail.move(to: CGPoint(x: x - half, y: edge + toward * 0.5))
+        tail.addQuadCurve(to: CGPoint(x: x, y: tip), control: CGPoint(x: x - 2, y: tip + toward))
+        tail.addQuadCurve(to: CGPoint(x: x + half, y: edge + toward * 0.5), control: CGPoint(x: x + 2, y: tip + toward))
+        tail.closeSubpath()
+        path.addPath(tail)
+        return path
+    }
 }
 
 /// A faint sheen drifting across today's cell. Isolated in its own view so only it re-renders per frame.

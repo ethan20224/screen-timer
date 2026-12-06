@@ -32,6 +32,8 @@ enum DesignTokens {
         static let collapse = Animation.spring(response: 0.22, dampingFraction: 1.0)
         static let lens = Animation.spring(response: 0.17, dampingFraction: 1.0)
         static let lensFade = Animation.easeOut(duration: 0.10)
+        /// The hover bubble trails the cursor a hair behind it, so it feels carried rather than glued.
+        static let lensTrail = Animation.spring(response: 0.16, dampingFraction: 1.0)
         /// How long the cursor must rest on a day before the first lens appears.
         static let lensDwell = Duration.milliseconds(450)
         static let reduced = Animation.easeOut(duration: 0.15)
