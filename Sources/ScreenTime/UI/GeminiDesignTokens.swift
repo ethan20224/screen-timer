@@ -154,10 +154,10 @@ enum GeminiDesignTokens {
 
     enum Motion {
         /// Strong ease-out curve for bar fills and micro state shifts (fast response, calm settle).
-        static let barFill = Animation.timingCurve(0.23, 1, 0.32, 1, duration: 0.36)
-        static let modeFlip = Animation.timingCurve(0.23, 1, 0.32, 1, duration: 0.24)
-        static let rimFade = Animation.easeOut(duration: 0.42)
-        static let press = Animation.timingCurve(0.23, 1, 0.32, 1, duration: 0.12)
+        static let barFill = Animation.timingCurve(0.23, 1, 0.32, 1, duration: 0.31)
+        static let modeFlip = Animation.timingCurve(0.23, 1, 0.32, 1, duration: 0.20)
+        static let rimFade = Animation.easeOut(duration: 0.36)
+        static let press = Animation.timingCurve(0.23, 1, 0.32, 1, duration: 0.10)
         static let hoverDwell = Duration.milliseconds(240)
     }
 }

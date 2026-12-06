@@ -13,10 +13,10 @@ struct FluidNumberText: View {
             .tracking(tracking)
             .contentTransition(.numericText())
             .blur(radius: blurAmount)
-            .animation(.easeOut(duration: 0.3), value: text)
+            .animation(.easeOut(duration: 0.25), value: text)
             .onChange(of: text) { _, _ in
                 blurAmount = 3
-                withAnimation(.easeOut(duration: 0.3)) {
+                withAnimation(.easeOut(duration: 0.25)) {
                     blurAmount = 0
                 }
             }

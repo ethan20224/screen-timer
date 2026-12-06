@@ -24,23 +24,23 @@ enum DesignTokens {
     }
 
     enum Motion {
-        static let press = Animation.spring(response: 0.25, dampingFraction: 0.7)
-        static let hover = Animation.easeOut(duration: 0.12)
+        static let press = Animation.spring(response: 0.22, dampingFraction: 0.7)
+        static let hover = Animation.easeOut(duration: 0.10)
         /// Critically damped: panel growth and selection changes settle without overshoot.
-        static let expand = Animation.spring(response: 0.34, dampingFraction: 1.0)
+        static let expand = Animation.spring(response: 0.29, dampingFraction: 1.0)
         /// Closing is quicker than opening: the user has decided, the system should respond.
-        static let collapse = Animation.spring(response: 0.26, dampingFraction: 1.0)
-        static let lens = Animation.spring(response: 0.2, dampingFraction: 1.0)
-        static let lensFade = Animation.easeOut(duration: 0.12)
+        static let collapse = Animation.spring(response: 0.22, dampingFraction: 1.0)
+        static let lens = Animation.spring(response: 0.17, dampingFraction: 1.0)
+        static let lensFade = Animation.easeOut(duration: 0.10)
         /// How long the cursor must rest on a day before the first lens appears.
         static let lensDwell = Duration.milliseconds(450)
         static let reduced = Animation.easeOut(duration: 0.15)
         /// The fused controls fade in just after their drawer starts opening, and out before it closes,
         /// so they never show inside a half-sized box.
-        static let drawerFadeIn = Animation.easeOut(duration: 0.2).delay(0.06)
-        static let drawerFadeOut = Animation.easeOut(duration: 0.1)
+        static let drawerFadeIn = Animation.easeOut(duration: 0.17).delay(0.05)
+        static let drawerFadeOut = Animation.easeOut(duration: 0.09)
         /// Accent colors tween beside layout changes instead of snapping.
-        static let recolor = Animation.smooth(duration: 0.35)
+        static let recolor = Animation.smooth(duration: 0.30)
     }
 
     enum PanelWidth {
