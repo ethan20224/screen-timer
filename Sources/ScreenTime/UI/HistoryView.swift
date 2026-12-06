@@ -16,7 +16,8 @@ struct HistoryView: View {
 
     @State private var storedDays: [String: Int] = [:]
     @State private var sections: [MonthSection] = []
-    @State private var topSectionID: String?
+    /// Month currently at the top, for the month-change haptic. A reference box: it is never read while rendering.
+    @State private var topMonth = TopMonthBox()
 
     // Hover lens. Keyed by day, not by cell: a cell's equality includes seconds, which changes every tick.
     @State private var hoveredKey: String?
@@ -119,7 +120,6 @@ struct HistoryView: View {
             }
             .scrollTargetLayout()
         }
-        .scrollPosition(id: $topSectionID)
         .scrollEdgeEffectStyle(.soft, for: .vertical)
         .scrollIndicators(.never)
         // The offset moves for every kind of scroll (wheel, trackpad, momentum, drag), unlike phase callbacks.
@@ -128,9 +128,14 @@ struct HistoryView: View {
             gate.scrolled(cursor: NSEvent.mouseLocation)
             hideLens(immediately: true)
         }
-        .onChange(of: topSectionID) { old, new in
+        // Read-only on purpose: a `scrollPosition(id:)` binding is two-way, and SwiftUI re-applied it each time
+        // hovering re-rendered the view, snapping the calendar to a month edge while the cursor moved.
+        .onScrollTargetVisibilityChange(idType: String.self, threshold: 0.01) { visible in
             // A trackpad tick each time a new month slides under the pinned header, a click for a new year.
-            guard let old, let new, old != new else { return }
+            guard let new = HistoryLayout.topmostMonthID(visible: visible, in: sections) else { return }
+            let old = topMonth.id
+            topMonth.id = new
+            guard let old, old != new else { return }
             HapticPlayer.shared.play(HistoryHaptics.cueForMonthChange(from: old, to: new), timing: .immediate)
         }
     }
@@ -401,6 +406,10 @@ struct HistoryView: View {
             lensCell = nil
         }
     }
+}
+
+private final class TopMonthBox {
+    var id: String?
 }
 
 /// Observable so the hover bubble can follow the cursor. Nothing in the calendar's own body reads it, so only

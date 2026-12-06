@@ -107,6 +107,16 @@ enum HistoryLayout {
         return sections
     }
 
+    /// The month nearest the top of the calendar among the ids currently on screen. Sections run newest
+    /// first, so the lowest index is the highest on screen; ids that are not months are ignored.
+    static func topmostMonthID(visible: [String], in sections: [MonthSection]) -> String? {
+        let order = sections.map(\.id)
+        return visible
+            .compactMap { id in order.firstIndex(of: id).map { (id, $0) } }
+            .min { $0.1 < $1.1 }?
+            .0
+    }
+
     private static func monthIndex(_ year: Int, _ month: Int) -> Int {
         year * 12 + (month - 1)
     }

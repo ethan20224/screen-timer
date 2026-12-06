@@ -181,6 +181,19 @@ final class HistoryLayoutTests: XCTestCase {
         XCTAssertEqual(months.map(\.id), ["2027-01", "2026-12"])
     }
 
+    func test_topmostMonthIsTheNewestVisibleOne() {
+        let months = HistoryLayout.months(days: ["2026-07-06": 600], today: date(2026, 10, 16), calendar: calendar)
+        XCTAssertEqual(HistoryLayout.topmostMonthID(visible: ["2026-08", "2026-09"], in: months), "2026-09")
+        XCTAssertEqual(HistoryLayout.topmostMonthID(visible: ["2026-09", "2026-09", "2026-10"], in: months), "2026-10")
+    }
+
+    func test_topmostMonthIgnoresIdsThatAreNotMonths() {
+        let months = HistoryLayout.months(days: ["2026-07-06": 600], today: date(2026, 10, 16), calendar: calendar)
+        XCTAssertEqual(HistoryLayout.topmostMonthID(visible: ["nonsense", "2026-08"], in: months), "2026-08")
+        XCTAssertNil(HistoryLayout.topmostMonthID(visible: ["nonsense"], in: months))
+        XCTAssertNil(HistoryLayout.topmostMonthID(visible: [], in: months))
+    }
+
     func test_returningAfterAWholeMonthAwayKeepsTheEmptyMonthBetween() {
         let months = HistoryLayout.months(days: ["2026-09-15": 600], today: date(2026, 11, 2), calendar: calendar)
         XCTAssertEqual(months.map(\.id), ["2026-11", "2026-10", "2026-09"])
