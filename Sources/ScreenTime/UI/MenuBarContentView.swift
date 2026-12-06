@@ -18,6 +18,7 @@ struct MenuBarContentView: View {
     @Namespace private var glass
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage("showMenuBarIcon") private var showMenuBarIcon = false
+    @AppStorage(HapticPlayer.enabledKey) private var hapticsEnabled = true
     @AppStorage("typographyStyle") private var typographyStyleRaw = TypographyStyle.roundedMedium.rawValue
     @AppStorage("accentColorHex") private var accentColorHex = DesignTokens.defaultAccentHex
     /// Second accent color for a fusion. Empty means solid.
@@ -92,11 +93,7 @@ struct MenuBarContentView: View {
     private func panelDidShow() {
         live.start()
         geminiTracker.startLivePolling()
-        let performer = NSHapticFeedbackManager.defaultPerformer
-        performer.perform(.levelChange, performanceTime: .now)
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) {
-            performer.perform(.levelChange, performanceTime: .now)
-        }
+        HapticPlayer.shared.play(.doubleClick, timing: .immediate)
     }
 
     private func panelDidHide() {
@@ -111,6 +108,8 @@ struct MenuBarContentView: View {
             Image(systemName: "timer")
                 .font(.system(size: 20, weight: .medium))
                 .foregroundStyle(DesignTokens.gradient(from: accentColor, to: accentEndColor))
+                .animation(DesignTokens.Motion.recolor, value: accentColorHex)
+                .animation(DesignTokens.Motion.recolor, value: accentColorEndHex)
                 .alignmentGuide(.firstTextBaseline) { d in d[VerticalAlignment.center] + d.height * 0.1 }
 
             FluidNumberText(
@@ -131,6 +130,7 @@ struct MenuBarContentView: View {
             ? DesignTokens.Motion.reduced
             : (showHistory ? DesignTokens.Motion.collapse : DesignTokens.Motion.expand)
         withAnimation(animation) { showHistory.toggle() }
+        HapticPlayer.shared.play(showHistory ? .settle : .tick)
     }
 
     private var historyHeader: some View {
@@ -157,6 +157,8 @@ struct MenuBarContentView: View {
                     .frame(height: 28)
                 HistoryView(store: tracker.store, todaySeconds: tracker.state.todaySeconds, accent: accentColor, accentEnd: accentEndColor, accentFades: accentFusedFades)
                     .frame(width: historyWidth)
+                    .animation(DesignTokens.Motion.recolor, value: accentColorHex)
+                    .animation(DesignTokens.Motion.recolor, value: accentColorEndHex)
             }
             .padding(DesignTokens.History.cardPadding)
             .glassEffect(.regular, in: cardShape)
@@ -173,6 +175,12 @@ struct MenuBarContentView: View {
     private var settingsCard: some View {
         VStack(alignment: .leading, spacing: DesignTokens.Spacing.md) {
             Toggle("Show Icon in Menu Bar", isOn: $showMenuBarIcon)
+                .onChange(of: showMenuBarIcon) { HapticPlayer.shared.play(.click) }
+
+            Toggle("Haptics", isOn: $hapticsEnabled)
+                .onChange(of: hapticsEnabled) { _, on in
+                    if on { HapticPlayer.shared.play(.click) }
+                }
 
             Picker("Typography", selection: $typographyStyleRaw) {
                 ForEach(TypographyStyle.allCases) { style in

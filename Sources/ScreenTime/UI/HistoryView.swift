@@ -125,9 +125,9 @@ struct HistoryView: View {
             hideLens(immediately: true)
         }
         .onChange(of: topSectionID) { old, new in
-            // A trackpad tick each time a new month slides under the pinned header.
-            guard old != nil, new != nil, old != new else { return }
-            NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
+            // A trackpad tick each time a new month slides under the pinned header, a click for a new year.
+            guard let old, let new, old != new else { return }
+            HapticPlayer.shared.play(HistoryHaptics.cueForMonthChange(from: old, to: new), timing: .immediate)
         }
     }
 
@@ -251,6 +251,7 @@ struct HistoryView: View {
             guard !cell.isFuture else { return }
             if isHovering {
                 hoveredKey = cell.key
+                hoverHaptic(for: cell)
             } else if hoveredKey == cell.key {
                 dwellTask?.cancel()
                 hoveredKey = nil
@@ -259,6 +260,15 @@ struct HistoryView: View {
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(accessibilityLabel(for: cell))
+    }
+
+    /// Scrolling slides cells under a still cursor and fires hover on each; like the lens, the feel waits
+    /// until the cursor itself moves again.
+    private func hoverHaptic(for cell: DayCell) {
+        guard gate.allowsLens else { return }
+        let month = sections.first { $0.id == String(cell.key.prefix(7)) }
+        guard let cue = HistoryHaptics.cue(for: cell, in: month) else { return }
+        HapticPlayer.shared.play(cue, timing: .immediate)
     }
 
     private func textColor(for tone: DesignTokens.HeatmapTextTone) -> Color {

@@ -35,6 +35,12 @@ enum DesignTokens {
         /// How long the cursor must rest on a day before the first lens appears.
         static let lensDwell = Duration.milliseconds(450)
         static let reduced = Animation.easeOut(duration: 0.15)
+        /// The fused controls fade in just after their drawer starts opening, and out before it closes,
+        /// so they never show inside a half-sized box.
+        static let drawerFadeIn = Animation.easeOut(duration: 0.2).delay(0.06)
+        static let drawerFadeOut = Animation.easeOut(duration: 0.1)
+        /// Accent colors tween beside layout changes instead of snapping.
+        static let recolor = Animation.smooth(duration: 0.35)
     }
 
     enum PanelWidth {

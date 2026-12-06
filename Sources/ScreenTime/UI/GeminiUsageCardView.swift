@@ -23,8 +23,11 @@ struct GeminiUsageCardView: View {
     @State private var dwellTask: Task<Void, Never>?
     @State private var hideTask: Task<Void, Never>?
     @State private var hasAppeared = false
+    /// When the user last asked for a refresh. An answer arriving later than the window is not theirs.
+    @State private var manualRefreshStartedAt: Date?
 
     private static let cardSpace = "geminiCardSpace"
+    private static let manualRefreshWindow: TimeInterval = 20
 
     private enum HoveredBucket: Equatable {
         case fiveHour
@@ -64,6 +67,18 @@ struct GeminiUsageCardView: View {
         .onDisappear {
             hideLens(immediately: true)
         }
+        .onChange(of: tracker.isRefreshing) { wasRefreshing, isRefreshing in
+            guard wasRefreshing, !isRefreshing, let started = manualRefreshStartedAt else { return }
+            manualRefreshStartedAt = nil
+            // Only an answer the user asked for buzzes; a background poll finishing never does.
+            guard Date().timeIntervalSince(started) < Self.manualRefreshWindow else { return }
+            HapticPlayer.shared.play(tracker.errorMessage == nil ? .thud : .nope)
+        }
+    }
+
+    private func startManualRefresh() {
+        manualRefreshStartedAt = Date()
+        tracker.triggerManualRefresh()
     }
 
     // MARK: - Card Shell
@@ -150,7 +165,7 @@ struct GeminiUsageCardView: View {
                     isRefreshing: tracker.isRefreshing,
                     colorScheme: colorScheme,
                     reduceMotion: reduceMotion,
-                    action: { tracker.triggerManualRefresh() }
+                    action: { startManualRefresh() }
                 )
             }
             .padding(.trailing, -5)
@@ -370,7 +385,7 @@ struct GeminiUsageCardView: View {
 
     private func percentageToggleButton(percent: Int, size: CGFloat, compactInline: Bool = false) -> some View {
         Button {
-            NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
+            HapticPlayer.shared.play(.thud)
             withAnimation(reduceMotion ? DesignTokens.Motion.reduced : GeminiDesignTokens.Motion.modeFlip) {
                 showsRemaining.toggle()
             }
@@ -498,8 +513,8 @@ struct GeminiUsageCardView: View {
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 6)
             Button("Retry") {
-                NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
-                tracker.triggerManualRefresh()
+                HapticPlayer.shared.play(.tick, timing: .immediate)
+                startManualRefresh()
             }
             .buttonStyle(.plain)
             .font(.caption.weight(.medium))
@@ -913,7 +928,7 @@ private struct GeminiRefreshButton: View {
 
     var body: some View {
         Button {
-            NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
+            HapticPlayer.shared.play(.tick, timing: .immediate)
             action()
         } label: {
             Image(systemName: "arrow.clockwise")

@@ -14,6 +14,12 @@ struct AccentSwatchRow: View {
 
     @State private var isFusing: Bool
     @State private var slot: AccentSlot
+    /// How far the fused-controls drawer is open (0...1) and how visible its contents are. Kept apart from
+    /// `isFusing` so height and fade each get their own animation.
+    @State private var drawerProgress: CGFloat
+    @State private var drawerOpacity: Double
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private static let columns = Array(repeating: GridItem(.flexible(), spacing: 0), count: 8)
 
@@ -24,6 +30,8 @@ struct AccentSwatchRow: View {
         let fused = !endHex.wrappedValue.isEmpty
         _isFusing = State(initialValue: fused)
         _slot = State(initialValue: .from)
+        _drawerProgress = State(initialValue: fused ? 1 : 0)
+        _drawerOpacity = State(initialValue: fused ? 1 : 0)
     }
 
     private var pair: AccentPair {
@@ -38,17 +46,16 @@ struct AccentSwatchRow: View {
                 modePicker
             }
 
-            fusionPresetRow
-
-            if isFusing {
-                VStack(alignment: .leading, spacing: DesignTokens.Spacing.sm) {
-                    slotRow
-                    Toggle("Intensity fade", isOn: $fadesWithIntensity)
-                        .toggleStyle(.switch)
-                        .controlSize(.mini)
-                        .font(.caption)
+            // The drawer spacing lives inside `fusedControls`, so a closed drawer leaves no stray gap.
+            VStack(alignment: .leading, spacing: 0) {
+                fusionPresetRow
+                DrawerLayout(progress: drawerProgress) {
+                    fusedControls
+                        .opacity(drawerOpacity)
+                        .allowsHitTesting(isFusing)
+                        .accessibilityHidden(!isFusing)
                 }
-                .transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .top)))
+                .clipped()
             }
 
             LazyVGrid(columns: Self.columns, spacing: 0) {
@@ -57,7 +64,36 @@ struct AccentSwatchRow: View {
                 }
             }
         }
-        .animation(DesignTokens.Motion.expand, value: isFusing)
+    }
+
+    private var fusedControls: some View {
+        VStack(alignment: .leading, spacing: DesignTokens.Spacing.sm) {
+            slotRow
+            Toggle("Intensity fade", isOn: $fadesWithIntensity)
+                .toggleStyle(.switch)
+                .controlSize(.mini)
+                .font(.caption)
+                .onChange(of: fadesWithIntensity) { _, on in
+                    HapticPlayer.shared.play(on ? .click : .tick)
+                }
+        }
+        .padding(.top, DesignTokens.Spacing.sm)
+    }
+
+    /// One spring opens or closes the drawer, so everything below it moves with it. Closing is quicker
+    /// than opening. Reduce Motion drops the height motion and keeps a short cross-fade.
+    private func setDrawer(open: Bool) {
+        isFusing = open
+        withAnimation(reduceMotion ? nil : (open ? DesignTokens.Motion.expand : DesignTokens.Motion.collapse)) {
+            drawerProgress = open ? 1 : 0
+        }
+        withAnimation(reduceMotion ? DesignTokens.Motion.reduced : (open ? DesignTokens.Motion.drawerFadeIn : DesignTokens.Motion.drawerFadeOut)) {
+            drawerOpacity = open ? 1 : 0
+        }
+    }
+
+    private func hoverTick(_ hovering: Bool) {
+        if hovering { HapticPlayer.shared.play(.tick, timing: .immediate) }
     }
 
     // MARK: - Fuse controls
@@ -83,11 +119,11 @@ struct AccentSwatchRow: View {
 
     private func setFusing(_ fusing: Bool) {
         guard fusing != isFusing else { return }
+        HapticPlayer.shared.play(.click)
+        setDrawer(open: fusing)
         if fusing {
-            isFusing = true
             slot = .to
         } else {
-            isFusing = false
             endHex = ""
             slot = .from
         }
@@ -100,9 +136,10 @@ struct AccentSwatchRow: View {
                     && endHex.isEmpty == false
                     && AccentSelection.same(preset.end, endHex)
                 Button {
+                    HapticPlayer.shared.play(.thud)
                     startHex = preset.start
                     endHex = preset.end
-                    isFusing = true
+                    if !isFusing { setDrawer(open: true) }
                     slot = .from
                 } label: {
                     Capsule()
@@ -119,6 +156,7 @@ struct AccentSwatchRow: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(PressScaleSwatchStyle())
+                .onHover(perform: hoverTick)
                 .accessibilityLabel("\(preset.name) fusion")
                 .accessibilityAddTraits(isCurrent ? .isSelected : [])
             }
@@ -146,6 +184,7 @@ struct AccentSwatchRow: View {
     private func slotChip(_ target: AccentSlot, title: String, hex: String?) -> some View {
         let isActive = slot == target
         return Button {
+            HapticPlayer.shared.play(.thud)
             slot = target
         } label: {
             HStack(spacing: 4) {
@@ -163,6 +202,7 @@ struct AccentSwatchRow: View {
             .contentShape(Capsule())
         }
         .buttonStyle(PressScaleSwatchStyle())
+        .onHover(perform: hoverTick)
         .animation(DesignTokens.Motion.lensFade, value: isActive)
         .accessibilityLabel("\(title) color")
         .accessibilityAddTraits(isActive ? .isSelected : [])
@@ -171,6 +211,7 @@ struct AccentSwatchRow: View {
     // MARK: - Swatches
 
     private func select(_ hex: String) {
+        HapticPlayer.shared.play(.thud)
         let result = AccentSelection.tap(hex, slot: slot, fusing: isFusing, current: pair)
         startHex = result.pair.start
         endHex = result.pair.end ?? ""
@@ -209,9 +250,34 @@ struct AccentSwatchRow: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(PressScaleSwatchStyle())
+        .onHover(perform: hoverTick)
         .animation(DesignTokens.Motion.expand, value: isSelected)
         .accessibilityLabel("Accent color #\(hex)")
         .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+}
+
+/// Reveals its single child by height, like a drawer. The child is always laid out at full size and
+/// clipped, so nothing inside reflows while it opens. `progress` is animatable, so every neighbour
+/// follows the same spring frame by frame instead of jumping to its final place.
+struct DrawerLayout: Layout {
+    var progress: CGFloat
+
+    var animatableData: CGFloat {
+        get { progress }
+        set { progress = newValue }
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard let child = subviews.first else { return .zero }
+        let size = child.sizeThatFits(ProposedViewSize(width: proposal.width, height: nil))
+        return CGSize(width: size.width, height: size.height * max(progress, 0))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard let child = subviews.first else { return }
+        let size = child.sizeThatFits(ProposedViewSize(width: bounds.width, height: nil))
+        child.place(at: bounds.origin, anchor: .topLeading, proposal: ProposedViewSize(width: bounds.width, height: size.height))
     }
 }
 
