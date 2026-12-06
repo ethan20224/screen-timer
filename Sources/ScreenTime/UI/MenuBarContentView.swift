@@ -157,8 +157,6 @@ struct MenuBarContentView: View {
                     .frame(height: 28)
                 HistoryView(store: tracker.store, todaySeconds: tracker.state.todaySeconds, accent: accentColor, accentEnd: accentEndColor, accentFades: accentFusedFades)
                     .frame(width: historyWidth)
-                    .animation(DesignTokens.Motion.recolor, value: accentColorHex)
-                    .animation(DesignTokens.Motion.recolor, value: accentColorEndHex)
             }
             .padding(DesignTokens.History.cardPadding)
             .glassEffect(.regular, in: cardShape)

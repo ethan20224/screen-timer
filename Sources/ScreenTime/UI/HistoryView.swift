@@ -33,6 +33,7 @@ struct HistoryView: View {
     /// Latest cursor position in the viewport. A reference box so tracking it never re-renders the grid.
     @State private var pointer = PointerBox()
     @State private var dismissTask: Task<Void, Never>?
+    @State private var removeTask: Task<Void, Never>?
     @State private var pendingLens: (cell: DayCell, frame: CGRect)?
 
     private static let viewportSpace = "historyViewport"
@@ -222,6 +223,9 @@ struct HistoryView: View {
         .background(
             RoundedRectangle(cornerRadius: DesignTokens.Radius.dayCell)
                 .fill(DesignTokens.heatmapColor(forSeconds: cell.seconds, accent: accent, accentEnd: accentEnd, fades: accentFades))
+                // Scoped to the fill: an animation wrapped around the whole calendar made it jump to the top.
+                .animation(DesignTokens.Motion.recolor, value: accent)
+                .animation(DesignTokens.Motion.recolor, value: accentEnd)
         )
         .overlay {
             if cell.isToday && !reduceMotion {
@@ -366,6 +370,7 @@ struct HistoryView: View {
 
     private func showLens(for cell: DayCell, frame: CGRect) {
         hideTask?.cancel()
+        removeTask?.cancel()
         if lensVisible {
             // Already showing: glide to the new day.
             withAnimation(reduceMotion ? nil : DesignTokens.Motion.lens) {
@@ -392,6 +397,7 @@ struct HistoryView: View {
         let hide = {
             guard hoveredKey == nil else { return }
             withAnimation(DesignTokens.Motion.lensFade) { lensVisible = false }
+            removeLensWhenFaded()
         }
         if immediately {
             hide()
@@ -402,6 +408,17 @@ struct HistoryView: View {
                 guard !Task.isCancelled else { return }
                 hide()
             }
+        }
+    }
+
+    /// Glass keeps drawing after its parent fades to zero opacity, so a hidden lens would stay on screen.
+    /// Once the fade is done the lens leaves the view tree.
+    private func removeLensWhenFaded() {
+        removeTask?.cancel()
+        removeTask = Task {
+            try? await Task.sleep(for: .milliseconds(180))
+            guard !Task.isCancelled, !lensVisible else { return }
+            lensCell = nil
         }
     }
 
