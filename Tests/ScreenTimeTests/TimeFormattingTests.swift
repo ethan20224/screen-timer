@@ -14,6 +14,12 @@ final class TimeFormattingTests: XCTestCase {
         XCTAssertEqual(TimeFormatting.format(seconds: 13320), "3h 42m")
     }
 
+    func test_menuBarUsesHairSpaceBetweenHoursAndMinutes() {
+        XCTAssertEqual(TimeFormatting.menuBar(seconds: 0), "0h\u{200A}0m")
+        XCTAssertEqual(TimeFormatting.menuBar(seconds: 3661), "1h\u{200A}1m")
+        XCTAssertEqual(TimeFormatting.menuBar(seconds: 13320), "3h\u{200A}42m")
+    }
+
     func test_compactZeroIsEmpty() {
         XCTAssertEqual(TimeFormatting.compact(seconds: 0), "")
     }

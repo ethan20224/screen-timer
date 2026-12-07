@@ -33,7 +33,7 @@ struct ScreenTimeApp: App {
         } label: {
             if showMenuBarIcon {
                 Label {
-                    Text(TimeFormatting.format(seconds: tracker.state.todaySeconds))
+                    Text(TimeFormatting.menuBar(seconds: tracker.state.todaySeconds))
                         .font(typographyStyle.font(size: 13, weight: .medium).monospacedDigit())
                         .tracking(typographyStyle.tracking)
                 } icon: {
@@ -42,7 +42,7 @@ struct ScreenTimeApp: App {
                 }
                 .labelStyle(.titleAndIcon)
             } else {
-                Text(TimeFormatting.format(seconds: tracker.state.todaySeconds))
+                Text(TimeFormatting.menuBar(seconds: tracker.state.todaySeconds))
                     .font(typographyStyle.font(size: 13, weight: .medium).monospacedDigit())
                     .tracking(typographyStyle.tracking)
             }
